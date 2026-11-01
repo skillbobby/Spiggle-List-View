@@ -17,6 +17,7 @@ use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Filament\Widgets\TableWidget;
 use Illuminate\Database\Eloquent\Model;
 
 class ListViewChrome
@@ -62,9 +63,18 @@ class ListViewChrome
         }
     }
 
+    public static function showsToggle(mixed $livewire): bool
+    {
+        return $livewire instanceof HasTable && ! $livewire instanceof TableWidget;
+    }
+
     protected static function decorate(Table $table): void
     {
         $livewire = $table->getLivewire();
+
+        if (! self::showsToggle($livewire)) {
+            return;
+        }
 
         $table->pushHeaderActions([
             ActionGroup::make([

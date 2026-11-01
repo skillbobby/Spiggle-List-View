@@ -38,7 +38,7 @@ class ListViewServiceProvider extends ServiceProvider
 
         FilamentView::registerRenderHook(TablesRenderHook::TOOLBAR_END, function (): string {
             $livewire = Livewire::current();
-            if (! $livewire instanceof HasTable) {
+            if (! ListViewChrome::showsToggle($livewire)) {
                 return '';
             }
 
