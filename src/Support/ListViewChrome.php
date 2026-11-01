@@ -2,14 +2,10 @@
 
 namespace Spiggle\ListView\Support;
 
-use Filament\Actions\Action;
-use Filament\Actions\ActionGroup;
 use Filament\Support\Components\ComponentManager;
 use Filament\Support\Components\Contracts\ScopedComponentManager;
 use Filament\Support\Enums\FontWeight;
-use Filament\Support\Enums\IconSize;
 use Filament\Support\Enums\TextSize;
-use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Layout\Split;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
@@ -72,35 +68,6 @@ class ListViewChrome
     {
         $livewire = $table->getLivewire();
 
-        if (! self::showsToggle($livewire)) {
-            return;
-        }
-
-        $table->pushHeaderActions([
-            ActionGroup::make([
-                Action::make('slvModeTable')
-                    ->label('Table view')
-                    ->icon(Heroicon::OutlinedTableCells)
-                    ->iconButton()
-                    ->iconSize(IconSize::Small)
-                    ->color(fn (): string => ListView::mode($livewire) === 'table' ? 'primary' : 'gray')
-                    ->action(function () use ($livewire): void {
-                        ListView::set($livewire, 'table');
-                    }),
-                Action::make('slvModeList')
-                    ->label('List view')
-                    ->icon(Heroicon::OutlinedQueueList)
-                    ->iconButton()
-                    ->iconSize(IconSize::Small)
-                    ->color(fn (): string => ListView::mode($livewire) === 'list' ? 'primary' : 'gray')
-                    ->action(function () use ($livewire): void {
-                        ListView::set($livewire, 'list');
-                    }),
-            ])
-                ->buttonGroup()
-                ->extraAttributes(['class' => 'slv-toggle']),
-        ]);
-
         $table->extraAttributes(function () use ($livewire): array {
             return [
                 'class' => ListView::isList($livewire) ? 'slv-is-list' : 'slv-is-table',
@@ -116,12 +83,22 @@ class ListViewChrome
 
         $title = ListView::titleAttribute($table);
         $subtitle = ListView::subtitleAttribute($table);
+        $sortColumns = self::databaseColumns($table, $title, 'sort');
+        $searchColumns = self::databaseColumns($table, $title, 'search');
+
+        $titleColumn = TextColumn::make($title)
+            ->weight(FontWeight::Medium);
+
+        if ($searchColumns !== []) {
+            $titleColumn->searchable($searchColumns);
+        }
+
+        if ($sortColumns !== []) {
+            $titleColumn->sortable($sortColumns);
+        }
 
         $stack = [
-            TextColumn::make($title)
-                ->weight(FontWeight::Medium)
-                ->searchable()
-                ->sortable(),
+            $titleColumn,
         ];
 
         if (is_string($subtitle) && $subtitle !== '') {
@@ -152,19 +129,56 @@ class ListViewChrome
                 return ListView::letter(ListView::title($table, $record));
             })
             ->groupQueryUsing(fn ($query) => $query)
-            ->orderQueryUsing(function ($query, string $direction) use ($title) {
-                if ($title === '' || str_contains($title, '.')) {
-                    return $query;
+            ->orderQueryUsing(function ($query, string $direction) use ($sortColumns) {
+                foreach ($sortColumns as $column) {
+                    $query->orderBy($query->getModel()->qualifyColumn($column), $direction);
                 }
 
-                return $query->orderBy($query->getModel()->qualifyColumn($title), $direction);
+                return $query;
             })
             ->scopeQueryByKeyUsing(fn ($query) => $query);
 
         $table
             ->groups([$group])
             ->defaultGroup($group)
-            ->groupingSettingsHidden()
-            ->defaultSort($title, 'asc');
+            ->groupingSettingsHidden();
+
+        if ($sortColumns !== []) {
+            $table->defaultSort($sortColumns[0], 'asc');
+        }
+    }
+
+    /**
+     * Columns an accessor title can safely use in SQL.
+     *
+     * @return array<int, string>
+     */
+    protected static function databaseColumns(Table $table, string $attribute, string $kind): array
+    {
+        $modelClass = $table->getModel();
+
+        if (! is_string($modelClass) || ! is_subclass_of($modelClass, Model::class)) {
+            return [];
+        }
+
+        $model = new $modelClass;
+        $column = $table->getColumn($attribute);
+
+        if ($column === null) {
+            return [];
+        }
+
+        $names = match ($kind) {
+            'sort' => method_exists($column, 'getSortColumns') ? $column->getSortColumns($model) : [],
+            'search' => method_exists($column, 'getSearchColumns') ? $column->getSearchColumns($model) : [],
+            default => [],
+        };
+
+        $appends = $model->getAppends();
+
+        return array_values(array_filter(
+            $names,
+            fn (string $name): bool => $name !== '' && ! str_contains($name, '.') && ! in_array($name, $appends, true),
+        ));
     }
 }
